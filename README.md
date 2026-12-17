@@ -96,3 +96,11 @@ Clinical Data Science · AI & Big Healthcare Data · Real-World Evidence · Prec
 ## License
 
 Code and documentation are available under the [MIT License](LICENSE).
+
+## Check a fresh checkout without clinical data
+
+After installing the development requirements, run the following from the repository root. The tests exercise the pipeline without a clinical input file. If a later CSV run reports duplicate rows, compare detected and removed counts independently. Detection alone should leave the default row count unchanged. Check the normalized column names before interpreting a schema failure.
+
+~~~sh
+python -m pytest -q tests/test_pipeline.py
+~~~
