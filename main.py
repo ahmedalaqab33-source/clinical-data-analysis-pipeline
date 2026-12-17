@@ -33,6 +33,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Remove exact duplicate rows only when justified by the study protocol.",
     )
+    parser.add_argument(
+        "--numeric-column",
+        action="append",
+        default=[],
+        help="Approved normalized numeric field for mean and SD. Repeat for each field.",
+    )
     return parser.parse_args()
 
 
@@ -81,8 +87,26 @@ def preprocess_data(
     return cleaned, before - len(cleaned)
 
 
-def describe_data(frame: pd.DataFrame) -> pd.DataFrame:
-    return frame.describe(include="all").transpose()
+def describe_data(
+    frame: pd.DataFrame, numeric_columns: tuple[str, ...] = ()
+) -> pd.DataFrame:
+    """Report completeness by default. Never export a category or an example value."""
+    counts = frame.count()
+    result = pd.DataFrame({"observed": counts, "missing": len(frame) - counts})
+    result.index.name = "column"
+    for name in numeric_columns:
+        if name not in frame.columns:
+            raise ValueError("Unknown numeric column. Use a normalized header.")
+        column = frame[name]
+        if not pd.api.types.is_numeric_dtype(column) or pd.api.types.is_bool_dtype(column):
+            raise ValueError("Only numeric measurements can be selected.")
+        if set(name.split("_")) & {"id", "identifier", "mrn", "ssn", "phone"}:
+            raise ValueError("Identifier-like fields cannot be selected.")
+        if counts[name] < 10:
+            raise ValueError("Numeric summaries require at least 10 observed values.")
+        result.loc[name, "mean"] = column.mean()
+        result.loc[name, "sd"] = column.std()
+    return result
 
 
 def quality_report(frame: pd.DataFrame, duplicates_removed: int) -> dict[str, object]:
@@ -107,7 +131,17 @@ def save_results(
     )
 
 
-def run(data_path: Path, output_dir: Path, *, drop_exact_duplicates: bool = False) -> None:
+def run(
+    data_path: Path,
+    output_dir: Path,
+    *,
+    drop_exact_duplicates: bool = False,
+    numeric_columns: tuple[str, ...] = (),
+) -> None:
+    for filename in ("descriptive_summary.csv", "quality_control.json"):
+        target = output_dir / filename
+        if target.exists() and target.samefile(data_path):
+            raise ValueError("Output would overwrite the input file.")
     frame = load_data(data_path)
     cleaned, duplicates_removed = preprocess_data(
         frame, drop_exact_duplicates=drop_exact_duplicates
@@ -120,7 +154,7 @@ def run(data_path: Path, output_dir: Path, *, drop_exact_duplicates: bool = Fals
             "duplicate_policy": "drop_exact" if drop_exact_duplicates else "preserve",
         }
     )
-    save_results(describe_data(cleaned), report, output_dir)
+    save_results(describe_data(cleaned, numeric_columns), report, output_dir)
 
 
 def main() -> None:
@@ -128,9 +162,14 @@ def main() -> None:
     args = parse_args()
     if args.data is None:
         raise SystemExit("Provide --data PATH or set CLINICAL_DATA_PATH.")
-    LOGGER.info("Starting analysis with local input: %s", args.data)
-    run(Path(args.data), args.output_dir, drop_exact_duplicates=args.drop_exact_duplicates)
-    LOGGER.info("Pipeline completed; outputs written to %s", args.output_dir)
+    LOGGER.info("Checking local input")
+    run(
+        Path(args.data),
+        args.output_dir,
+        drop_exact_duplicates=args.drop_exact_duplicates,
+        numeric_columns=tuple(args.numeric_column),
+    )
+    LOGGER.info("Local reports written")
 
 
 if __name__ == "__main__":

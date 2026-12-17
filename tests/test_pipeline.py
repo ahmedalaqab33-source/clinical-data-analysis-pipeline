@@ -60,3 +60,46 @@ def test_invalid_csv_headers_are_rejected_before_pandas_renames_them(tmp_path, h
     source.write_text(header + "\n1,2\n", encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate|empty"):
         load_data(source)
+
+
+def test_default_reports_exclude_categorical_and_numeric_values(tmp_path):
+    source = tmp_path / "input.csv"
+    source.write_text("label,record_id\nAUDIT_FAKE_A,812345\nAUDIT_FAKE_A,812346\n")
+    output = tmp_path / "reports"
+    run(source, output)
+    for report in output.iterdir():
+        text = report.read_text()
+        assert "AUDIT_FAKE_A" not in text
+        assert "812345" not in text
+    summary = pd.read_csv(output / "descriptive_summary.csv", index_col=0)
+    assert list(summary.columns) == ["observed", "missing"]
+    assert summary.loc["label", "observed"] == 2
+
+
+def test_numeric_is_explicit_and_limited_to_selected_fields(tmp_path):
+    source = tmp_path / "input.csv"
+    source.write_text("score,other\n" + "".join(f"{i},50\n" for i in range(10)))
+    output = tmp_path / "reports"
+    run(source, output, numeric_columns=("score",))
+    summary = pd.read_csv(output / "descriptive_summary.csv", index_col=0)
+    assert summary.loc["score", "mean"] == 4.5
+    assert pd.isna(summary.loc["other", "mean"])
+    assert set(summary.columns) == {"observed", "missing", "mean", "sd"}
+
+
+@pytest.mark.parametrize("field", ["label", "record_id", "absent", "sparse"])
+def test_reject_unsafe_or_unknown_numeric_selection(tmp_path, field):
+    source = tmp_path / "input.csv"
+    source.write_text("label,record_id,sparse\n" + "text,10,2\n" * 9 + "text,11,\n")
+    output = tmp_path / "reports"
+    with pytest.raises(ValueError):
+        run(source, output, numeric_columns=(field,))
+    assert not output.exists()
+
+
+def test_output_cannot_replace_source(tmp_path):
+    source = tmp_path / "descriptive_summary.csv"
+    source.write_text("value\n3\n")
+    with pytest.raises(ValueError, match="overwrite"):
+        run(source, tmp_path)
+    assert source.read_text() == "value\n3\n"

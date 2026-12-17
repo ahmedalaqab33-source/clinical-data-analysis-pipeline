@@ -65,7 +65,13 @@ CSV headers are checked before parsing so duplicate names cannot be silently ren
 - `descriptive_summary.csv`
 - `quality_control.json`
 
-Outputs may contain sensitive aggregates or labels. Review them before sharing.
+### Output change and disclosure review
+
+The default CSV now reports observed and missing counts by normalized column name. Earlier versions exported pandas descriptive statistics, including frequent text values. Review earlier exports separately. Existing files are not sanitized by this change.
+
+For approved numeric measurements, repeat `--numeric-column` using normalized headers. For example, `--numeric-column score` adds the mean and sample standard deviation for that field only. Text, Boolean fields, unknown names, common identifier tokens and fields with fewer than ten observed values are rejected.
+
+Ten observations are an engineering guardrail, not a statistical or privacy guarantee. The tool cannot recognize every identifier. Headers, counts, small groups, repeated queries and numeric summaries may disclose sensitive information. Do not use identifiers as measurements. Keep both files local until disclosure review. Use a fresh output directory for each run to avoid relying on stale reports.
 
 ## Data availability and privacy
 
